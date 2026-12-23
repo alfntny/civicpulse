@@ -1,7 +1,13 @@
 def calculate_volume(data):
-    """Calculate the total volume of cases."""
-    pass
+    """Calculate the total unique volume of cases."""
+    if data is None or data.empty:
+        return 0
 
+    if "REQ_NO" in data.columns:
+        return int(data["REQ_NO"].nunique())
+
+    return int(len(data))
+    
 
 def calculate_median_time_to_close(data):
     """Calculate the median time taken to close cases."""
