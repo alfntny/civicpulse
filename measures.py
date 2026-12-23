@@ -61,9 +61,21 @@ def calculate_90th_percentile_time_to_close(data):
 
 
 def calculate_open_backlog(data):
-    """Calculate the number of cases currently open."""
-    pass
+    """Calculate the number of requests not yet completed."""
+    if data is None or data.empty:
+        return 0
 
+    if "STATUS" not in data.columns:
+        return 0
+
+    status = data["STATUS"].fillna("").astype(str).str.strip().str.upper()
+
+    pending = data[status != "COMPLETED"]
+
+    if "REQ_NO" in pending.columns:
+        return int(pending["REQ_NO"].nunique())
+
+    return int(len(pending))
 
 def calculate_share_closed_within_allowed_time(data):
     """Calculate the percentage of cases closed within the allowed time."""
