@@ -77,6 +77,132 @@ def calculate_open_backlog(data):
 
     return int(len(pending))
 
-def calculate_share_closed_within_allowed_time(data):
-    """Calculate the percentage of cases closed within the allowed time."""
-    pass
+def calculate_share_closed_within_allowed_time(data, targets=None):
+    """Calculate percentage of completed cases closed within SLA."""
+
+    import pandas as pd
+    from datetime import time
+
+    if data is None or data.empty:
+        return 0
+
+    if targets is None:
+        targets = pd.read_csv("AEFS_requests_targets.csv")
+
+    required = [
+        "SITE", "PRIORITY", "RAISED_ON",
+        "COMPLETED_ON", "STATUS"
+    ]
+
+    if not all(col in data.columns for col in required):
+        return 0
+
+    requests = data.copy()
+    targets = targets.copy()
+
+    requests["STATUS"] = (
+        requests["STATUS"].astype(str).str.strip().str.upper()
+    )
+
+    requests = requests[requests["STATUS"] == "COMPLETED"].copy()
+
+    if requests.empty:
+        return 0
+
+    requests["PRIORITY"] = (
+        requests["PRIORITY"].astype(str).str.strip().str.upper()
+    )
+
+    priority_map = {
+        "URGENT": "P1",
+        "P1": "P1",
+        "HIGH": "P2",
+        "P2": "P2",
+        "P3": "P3"
+    }
+
+    requests["SLA_PRIORITY"] = requests["PRIORITY"].map(priority_map)
+
+    requests["RAISED_ON"] = pd.to_datetime(
+        requests["RAISED_ON"], errors="coerce", dayfirst=True
+    )
+
+    requests["COMPLETED_ON"] = pd.to_datetime(
+        requests["COMPLETED_ON"], errors="coerce", dayfirst=True
+    )
+
+    requests = requests.dropna(
+        subset=["RAISED_ON", "COMPLETED_ON", "SLA_PRIORITY"]
+    )
+
+    requests["SITE_KEY"] = (
+        requests["SITE"].astype(str).str.strip().str.upper()
+    )
+
+    targets["SITE_KEY"] = (
+        targets["SITE"].astype(str).str.strip().str.upper()
+    )
+
+    requests = requests.merge(
+        targets[["SITE_KEY", "P1_HRS", "P2_HRS",
+                 "P3_HRS", "HOURS_BASIS"]],
+        on="SITE_KEY",
+        how="left"
+    )
+
+    requests["ALLOWED_HOURS"] = requests.apply(
+        lambda row: row[row["SLA_PRIORITY"] + "_HRS"],
+        axis=1
+    )
+
+    requests = requests.dropna(subset=["ALLOWED_HOURS"])
+
+    def working_hours(start, end):
+        total = 0.0
+
+        while start.date() <= end.date():
+            if start.weekday() != 6:
+                day_start = pd.Timestamp.combine(
+                    start.date(), time(9, 0)
+                )
+                day_end = pd.Timestamp.combine(
+                    start.date(), time(18, 0)
+                )
+
+                interval_start = max(start, day_start)
+                interval_end = min(end, day_end)
+
+                if interval_end > interval_start:
+                    total += (
+                        interval_end - interval_start
+                    ).total_seconds() / 3600
+
+            start = (
+                pd.Timestamp(start.date()) + pd.Timedelta(days=1)
+            )
+
+        return total
+
+    def within_sla(row):
+        if row["COMPLETED_ON"] < row["RAISED_ON"]:
+            return False
+
+        if str(row["HOURS_BASIS"]).strip().upper() == "WORKING":
+            actual = working_hours(
+                row["RAISED_ON"], row["COMPLETED_ON"]
+            )
+        else:
+            actual = (
+                row["COMPLETED_ON"] - row["RAISED_ON"]
+            ).total_seconds() / 3600
+
+        return actual <= float(row["ALLOWED_HOURS"])
+
+    if requests.empty:
+        return 0
+
+    successful = requests.apply(within_sla, axis=1).sum()
+
+    return round(
+        (successful / len(requests)) * 100, 2
+    )
