@@ -5,4 +5,4 @@ SELECT
     Zone AS zone_name,
     Borough AS borough,
     service_zone
-FROM read_csv_auto('data/raw/taxi_zone_lookup.csv');
+FROM read_csv_auto('{zone_lookup_path}');

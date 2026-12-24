@@ -8,7 +8,7 @@ SELECT
     payment_type AS category_id,
     tpep_pickup_datetime,
     tpep_dropoff_datetime,
-    DATE_DIFF('minute', tpep_pickup_datetime, tpep_dropoff_datetime) AS duration_minutes,
+    EPOCH(tpep_dropoff_datetime - tpep_pickup_datetime) / 60.0 AS duration_minutes,
     trip_distance,
     fare_amount,
     total_amount,
